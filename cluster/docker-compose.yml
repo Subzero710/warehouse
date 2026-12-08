@@ -1,0 +1,286 @@
+# Alternative to the root docker-compose.yml: a 3-shard sharded cluster
+# instead of a single standalone mongod.
+# mongod 8 refuses a standalone shardsvr or configsvr, so every node runs as
+# a single-member replica set (the minimum a sharded node accepts): no data
+# is replicated anywhere.
+# Shards and the config server default to ports 27018/27019 (the config
+# server also defaults its dbpath to /data/configdb), so each node pins
+# --port 27017 and --dbpath /data/db explicitly.
+# mongos 8.3's --configdb requires the replica-set form, hence
+# cfg/configsvr:27017.
+# Both this file and the root docker-compose.yml publish host port 27017, so
+# only one stack can run at a time.
+# Topology only: init registers the shards with mongos, but no collection is
+# sharded by this file (enableSharding / shardCollection stay manual).
+# Unsharded collections are served by the database's primary shard (the first
+# shard in config.shards), so the app and tests work with zero code changes.
+# Sized to fit under 2 GB of RAM: 4 x 0.25 GB WiredTiger cache (the engine's
+# minimum; mongos holds no cache), overridable via MONGO_CACHE_GB.
+
+name: warehouse-cluster
+
+services:
+  configsvr:
+    image: mongo:8
+    # Fixed hostname so the persisted single-member replica set config keeps
+    # pointing at a resolvable name after the container is recreated.
+    hostname: configsvr
+    command:
+      - mongod
+      - --configsvr
+      - "--replSet"
+      - cfg
+      - "--port"
+      - "27017"
+      - "--dbpath"
+      - /data/db
+      - "--wiredTigerCacheSizeGB"
+      - "${MONGO_CACHE_GB:-0.25}"
+      - "--maxConns"
+      - "${MONGO_MAX_CONN:-100}"
+    volumes:
+      - config-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+  shard1:
+    image: mongo:8
+    hostname: shard1
+    command:
+      - mongod
+      - --shardsvr
+      - "--replSet"
+      - rs1
+      - "--port"
+      - "27017"
+      - "--dbpath"
+      - /data/db
+      - "--wiredTigerCacheSizeGB"
+      - "${MONGO_CACHE_GB:-0.25}"
+      - "--maxConns"
+      - "${MONGO_MAX_CONN:-100}"
+    volumes:
+      - shard1-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+  shard2:
+    image: mongo:8
+    hostname: shard2
+    command:
+      - mongod
+      - --shardsvr
+      - "--replSet"
+      - rs2
+      - "--port"
+      - "27017"
+      - "--dbpath"
+      - /data/db
+      - "--wiredTigerCacheSizeGB"
+      - "${MONGO_CACHE_GB:-0.25}"
+      - "--maxConns"
+      - "${MONGO_MAX_CONN:-100}"
+    volumes:
+      - shard2-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+  shard3:
+    image: mongo:8
+    hostname: shard3
+    command:
+      - mongod
+      - --shardsvr
+      - "--replSet"
+      - rs3
+      - "--port"
+      - "27017"
+      - "--dbpath"
+      - /data/db
+      - "--wiredTigerCacheSizeGB"
+      - "${MONGO_CACHE_GB:-0.25}"
+      - "--maxConns"
+      - "${MONGO_MAX_CONN:-100}"
+    volumes:
+      - shard3-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+  mongos:
+    image: mongo:8
+    command:
+      - mongos
+      - "--configdb"
+      - cfg/configsvr:27017
+      - "--maxConns"
+      - "${MONGO_MAX_CONN:-100}"
+      # The image entrypoint only adds --bind_ip_all for mongod; without it
+      # mongos binds 127.0.0.1 and the host port mapping can never reach it.
+      - "--bind_ip_all"
+    # The app, tests and seeder all connect to mongodb://localhost:27017, so
+    # the router owns the only host port of this stack.
+    ports:
+      - "27017:27017"
+    depends_on:
+      configsvr:
+        condition: service_healthy
+      shard1:
+        condition: service_healthy
+      shard2:
+        condition: service_healthy
+      shard3:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+  init:
+    # One-shot: brings the four single-member replica sets to a primary, then
+    # registers the shards with mongos, then exits (restart: "no").
+    # It waits for the four nodes to be healthy, not for mongos to be
+    # healthy: mongos only opens its port once the config set has a primary,
+    # and that primary only exists after this service has initiated the sets.
+    # Idempotent, so a manual re-run is safe: rs.initiate() is a no-op on an
+    # initialized set, and addShard only runs for hosts missing from
+    # config.shards.
+    image: mongo:8
+    restart: "no"
+    depends_on:
+      configsvr:
+        condition: service_healthy
+      shard1:
+        condition: service_healthy
+      shard2:
+        condition: service_healthy
+      shard3:
+        condition: service_healthy
+      mongos:
+        condition: service_started
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    command:
+      - bash
+      - -euo
+      - pipefail
+      - -c
+      - |
+        # Every node is a single-member replica set; initiate each one
+        # (idempotent) and wait for its sole member to be elected primary
+        # before routing any config or shard traffic through it.
+        for node in configsvr shard1 shard2 shard3; do
+          mongosh --quiet "mongodb://$$node:27017/admin?directConnection=true&serverSelectionTimeoutMS=2000" \
+            --eval 'rs.initiate()' >/dev/null || true
+          ready=0
+          for i in $$(seq 1 30); do
+            if mongosh --quiet "mongodb://$$node:27017/admin?directConnection=true&serverSelectionTimeoutMS=2000" \
+              --eval 'const h = db.hello(); quit(h.setName && h.isWritablePrimary ? 0 : 1)' >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$$ready" -ne 1 ]; then
+            echo "$$node: no primary after 60 seconds" >&2
+            exit 1
+          fi
+          echo "$$node: single-member replica set ready"
+        done
+        # Wait (up to ~3 minutes, 2 s between tries) until the config
+        # database is actually reachable THROUGH mongos: a ping on mongos
+        # alone is not enough, the config server may still be initializing,
+        # and while a plain ping is answered locally by mongos, a ping
+        # carrying an lsid forces session validation against the config
+        # server, i.e. a real round-trip.
+        ok=0
+        for i in $$(seq 1 90); do
+          if mongosh --quiet "mongodb://mongos:27017/admin?serverSelectionTimeoutMS=2000" \
+            --eval 'db.getSiblingDB("config").runCommand({ ping: 1, lsid: { uid: new UUID() } })' >/dev/null; then
+            ok=1
+            break
+          fi
+          sleep 2
+        done
+        if [ "$$ok" -ne 1 ]; then
+          echo "config database not reachable through mongos after 3 minutes" >&2
+          exit 1
+        fi
+        echo "config database reachable through mongos"
+        # Register the three shards (idempotent) and stop: no enableSharding,
+        # no shardCollection; collection sharding stays manual. mongos 8.3
+        # stores the replica-set name as the shard _id and the full
+        # <set>/<host:port> string as its host, so match both.
+        mongosh --quiet "mongodb://mongos:27017/admin?serverSelectionTimeoutMS=2000" --eval '
+          const entries = db.getSiblingDB("config")
+            .shards
+            .find({}, { _id: 1, host: 1 })
+            .toArray();
+          const registered = entries.flatMap((s) => [s._id, s.host]);
+          const wanted = [
+            { set: "rs1", host: "rs1/shard1:27017" },
+            { set: "rs2", host: "rs2/shard2:27017" },
+            { set: "rs3", host: "rs3/shard3:27017" }
+          ];
+          for (const s of wanted) {
+            if (registered.includes(s.set) || registered.includes(s.host)) {
+              print(s.host + ": already registered");
+            } else {
+              db.getSiblingDB("admin").runCommand({ addShard: s.host });
+              print(s.host + ": added");
+            }
+          }
+        '
+
+volumes:
+  config-data:
+    # Pinned so the data volume keeps its identity across project renames.
+    name: warehouse-cluster-config-data
+  shard1-data:
+    # Pinned so the data volume keeps its identity across project renames.
+    name: warehouse-cluster-shard1-data
+  shard2-data:
+    # Pinned so the data volume keeps its identity across project renames.
+    name: warehouse-cluster-shard2-data
+  shard3-data:
+    # Pinned so the data volume keeps its identity across project renames.
+    name: warehouse-cluster-shard3-data
