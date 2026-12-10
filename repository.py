@@ -128,6 +128,12 @@ class ProductRepository(ABC):
         """
 
     @abstractmethod
+    def configure(self) -> None:
+        """
+        Can be used to configure various DB elements, like collection sharding.
+        """
+
+    @abstractmethod
     def ensure_indexes(self) -> None:
         """Ensure any backend-specific indexes exist. Idempotent."""
 

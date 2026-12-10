@@ -132,6 +132,14 @@ class MongoProductRepository(ProductRepository):
         LOGGER.info("get_stats()")
         raise NotImplementedError("TODO: implement 'get_stats' using MongoDB")
 
+    def configure(self) -> None:
+        """
+        Can be used to configure various DB elements, like collection sharding.
+        """
+        LOGGER.info("configure()")
+        # Not required immediately. Can be implemented later.
+        pass
+
     def ensure_indexes(self) -> None:
         """Ensure backend indexes exist. Idempotent."""
         LOGGER.info("ensure_indexes()")

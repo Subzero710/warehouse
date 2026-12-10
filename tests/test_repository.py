@@ -624,6 +624,11 @@ def test_entity_ids_follow_the_slug_rule(repo, backend):
     assert books is not None and books.name == "Books"
 
 
+def test_configure_idempotent(repo):
+    repo.configure()
+    repo.configure()
+
+
 def test_ensure_indexes_idempotent(repo):
     repo.ensure_indexes()
     repo.ensure_indexes()

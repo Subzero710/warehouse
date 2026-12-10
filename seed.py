@@ -235,6 +235,7 @@ def main() -> None:
         _reset_database(uri, db_name)
 
     repo = MongoProductRepository(uri, db_name)
+    repo.configure()
     products = make_products(count)
     try:
         start = time.perf_counter()

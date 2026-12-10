@@ -326,6 +326,10 @@ class InMemoryProductRepository(ProductRepository):
         del self._brand_names[entity.name]
         return affected
 
+    def configure(self) -> None:
+        """No-op: the in-memory backend has nothing to configure."""
+        LOGGER.info("configure()")
+
     def ensure_indexes(self) -> None:
         """No-op: the in-memory backend has no indexes to build."""
         LOGGER.info("ensure_indexes()")
