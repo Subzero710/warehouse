@@ -116,6 +116,7 @@ def create_app(repository: ProductRepository) -> Flask:
     once at process exit via ``atexit`` — never per request.
     """
     app = Flask(__name__)
+    repository.configure()
     repository.ensure_indexes()
     atexit.register(repository.close)
 
