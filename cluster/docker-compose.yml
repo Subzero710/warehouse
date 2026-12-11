@@ -21,7 +21,7 @@ name: warehouse-cluster
 
 services:
   configsvr:
-    image: mongo:8
+    image: mongo:8.3
     # Fixed hostname so the persisted single-member replica set config keeps
     # pointing at a resolvable name after the container is recreated.
     hostname: configsvr
@@ -52,7 +52,7 @@ services:
         hard: 65536
 
   shard1:
-    image: mongo:8
+    image: mongo:8.3
     hostname: shard1
     command:
       - mongod
@@ -81,7 +81,7 @@ services:
         hard: 65536
 
   shard2:
-    image: mongo:8
+    image: mongo:8.3
     hostname: shard2
     command:
       - mongod
@@ -110,7 +110,7 @@ services:
         hard: 65536
 
   shard3:
-    image: mongo:8
+    image: mongo:8.3
     hostname: shard3
     command:
       - mongod
@@ -139,7 +139,7 @@ services:
         hard: 65536
 
   mongos:
-    image: mongo:8
+    image: mongo:8.3
     command:
       - mongos
       - "--configdb"
@@ -182,7 +182,7 @@ services:
     # Idempotent, so a manual re-run is safe: rs.initiate() is a no-op on an
     # initialized set, and addShard only runs for hosts missing from
     # config.shards.
-    image: mongo:8
+    image: mongo:8.3
     restart: "no"
     depends_on:
       configsvr:
