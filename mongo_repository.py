@@ -311,12 +311,24 @@ class MongoProductRepository(ProductRepository):
         )
 
     def configure(self) -> None:
-        """
-        Can be used to configure various DB elements, like collection sharding.
-        """
         LOGGER.info("configure()")
-        # Not required immediately. Can be implemented later.
-        pass
+        if self._client.admin.command("hello").get("msg") != "isdbgrid":
+            LOGGER.info("Standalone MongoDB: sharding disabled")
+            return
+
+        namespace = self._products.full_name
+        key = {"_id": "hashed"}
+        existing = self._client["config"]["collections"].find_one({
+            "_id": namespace,
+            "unsplittable": {"$ne": True},
+        })
+        if existing is not None:
+            if existing["key"] != key:
+                raise RuntimeError(f"Unexpected shard key for {namespace}: {existing['key']}")
+            return
+
+        self._products.create_index([("_id", "hashed")])
+        self._client.admin.command("shardCollection", namespace, key=key)
 
     def ensure_indexes(self) -> None:
         """Ensure backend indexes exist. Idempotent."""
@@ -330,8 +342,12 @@ class MongoProductRepository(ProductRepository):
         self._products.create_index([("brand", ASCENDING)])
 
     def _list_entities(self, kind: str) -> list[Category] | list[Brand]:
-        names = self._products.distinct(kind, {kind: {"$type": "string"}})
-        return [self._entity(name, kind) for name in sorted(names)]
+        rows = self._products.aggregate([
+            {"$match": {kind: {"$type": "string"}}},
+            {"$group": {"_id": f"${kind}", "count": {"$sum": 1}}},
+            {"$sort": {"_id": 1}},
+        ])
+        return [self._entity(row["_id"], kind) for row in rows]
 
     def _get_entity(self, kind: str, entity_id: str) -> Category | Brand | None:
         name = self._entity_name(kind, entity_id)

@@ -62,6 +62,7 @@ def _make_repo(backend: str, products: list[Product]) -> ProductRepository:
 
         repo = MongoProductRepository(TEST_URI, TEST_DB)
         _drop_mongo_database()
+    repo.configure()
     repo.create_products(products)
     return repo
 
